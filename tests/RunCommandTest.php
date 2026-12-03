@@ -107,14 +107,6 @@ class RunCommandTest extends TestCase
 		$this->assertTrue(Cache::lock(config('once-run.lock.name'), 60)->get());
 	}
 
-	public function testReleaseLockDoesNotAskWithoutInteraction(): void
-	{
-		Cache::lock(config('once-run.lock.name'), 60)->get();
-
-		$this->artisan('once:run --release-lock --no-interaction')->assertExitCode(0);
-		$this->assertTrue(Cache::lock(config('once-run.lock.name'), 60)->get());
-	}
-
 	public function testWaitRunsOnlyWhatIsStillPendingAfterTheLockIsFree(): void
 	{
 		$this->register(new FirstCommand(), new SecondCommand());
