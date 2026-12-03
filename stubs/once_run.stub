@@ -1,0 +1,29 @@
+<?php
+
+namespace {{namespace}};
+
+use MishaBachkur\OnceRun\OnceRunCommand;
+
+class {{class}} extends OnceRunCommand
+{
+	protected $signature = '{{signature}}';
+
+	protected $description = 'Describe the deployment task';
+
+	/**
+	 * Return true for DB-only work that fits one transaction:
+	 * the work and its completion record are then committed atomically.
+	 */
+	public function runsInTransaction(): bool
+	{
+		return false;
+	}
+
+	public function handle(): int
+	{
+		// Implement synchronous, retry-safe work. Throw or return FAILURE on errors.
+		// A failed/interrupted deployment will retry this command.
+
+		return self::SUCCESS;
+	}
+}

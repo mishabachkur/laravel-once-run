@@ -1,0 +1,48 @@
+{
+	"name": "mishabachkur/laravel-once-run",
+	"description": "Artisan commands that run exactly once during deployment, like migrations for data",
+	"keywords": ["laravel", "deployment", "backfill", "once"],
+	"license": "MIT",
+	"authors": [
+		{
+			"name": "Misha Bachkur"
+		}
+	],
+	"require": {
+		"php": "^8.2",
+		"illuminate/console": "^12.0|^13.0",
+		"illuminate/contracts": "^12.0|^13.0",
+		"illuminate/database": "^12.0|^13.0",
+		"illuminate/filesystem": "^12.0|^13.0",
+		"illuminate/support": "^12.0|^13.0"
+	},
+	"require-dev": {
+		"orchestra/testbench": "^10.0|^11.0",
+		"phpunit/phpunit": "^11.0|^12.0"
+	},
+	"autoload": {
+		"psr-4": {
+			"MishaBachkur\\OnceRun\\": "src/"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"MishaBachkur\\OnceRun\\Tests\\": "tests/"
+		}
+	},
+	"scripts": {
+		"test": "phpunit"
+	},
+	"extra": {
+		"laravel": {
+			"providers": [
+				"MishaBachkur\\OnceRun\\OnceRunServiceProvider"
+			]
+		}
+	},
+	"config": {
+		"sort-packages": true
+	},
+	"minimum-stability": "stable",
+	"prefer-stable": true
+}
