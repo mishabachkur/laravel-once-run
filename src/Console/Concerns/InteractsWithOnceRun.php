@@ -30,13 +30,30 @@ trait InteractsWithOnceRun
 	private function whileHolding(Lock $lock, Closure $callback): int
 	{
 		$this->trap(fn () => [SIGINT, SIGTERM], function (int $signal) use ($lock): void {
-			$lock->release();
+			$this->releaseAfterInterrupt($lock);
 
 			exit(128 + $signal);
 		});
 
 		try {
 			return $callback();
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * Roll back first: with a database lock store, a release made inside an open
+	 * transaction is undone when the process exits, and the lock stays held.
+	 */
+	private function releaseAfterInterrupt(Lock $lock): void
+	{
+		try {
+			foreach (DB::getConnections() as $connection) {
+				if ($connection->transactionLevel() > 0) {
+					$connection->rollBack(0);
+				}
+			}
 		} finally {
 			$lock->release();
 		}

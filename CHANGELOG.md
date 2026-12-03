@@ -6,6 +6,10 @@
 
 - **Behavior change:** `once:run --release-lock` now asks for confirmation. Non-interactive scripts must add `--force`, otherwise the lock is not released and the command fails.
 
+### Fixed
+
+- With a database lock store, SIGINT or SIGTERM during a transactional command left the lock held until it expired. The transaction is now rolled back before the lock is released.
+
 ### Added
 
 - `once:run --wait[=seconds]` waits for a held lock, then determines the pending commands again. A timeout is a failure.

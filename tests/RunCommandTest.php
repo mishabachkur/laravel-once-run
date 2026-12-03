@@ -2,12 +2,15 @@
 
 namespace MishaBachkur\OnceRun\Tests;
 
+use Illuminate\Console\Command;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Sleep;
+use MishaBachkur\OnceRun\Console\Concerns\InteractsWithOnceRun;
 use MishaBachkur\OnceRun\Console\RunCommand;
 use MishaBachkur\OnceRun\OnceRunCommand;
 use RuntimeException;
@@ -105,6 +108,34 @@ class RunCommandTest extends TestCase
 			->expectsConfirmation('Release the deployment lock?', 'yes')
 			->assertExitCode(0);
 		$this->assertTrue(Cache::lock(config('once-run.lock.name'), 60)->get());
+	}
+
+	public function testInterruptInsideTransactionReleasesDatabaseLock(): void
+	{
+		config(['cache.stores.shared' => ['driver' => 'database', 'table' => 'cache', 'lock_table' => 'cache_locks']]);
+		Schema::create('cache_locks', function (Blueprint $table) {
+			$table->string('key')->primary();
+			$table->string('owner');
+			$table->integer('expiration');
+		});
+
+		$lock = Cache::store('shared')->lock(config('once-run.lock.name'), 60);
+		$lock->get();
+		DB::beginTransaction();
+		DB::beginTransaction();
+
+		$command = new class () extends Command {
+			use InteractsWithOnceRun;
+
+			public function interrupt(Lock $lock): void
+			{
+				$this->releaseAfterInterrupt($lock);
+			}
+		};
+		$command->interrupt($lock);
+
+		$this->assertSame(0, DB::transactionLevel());
+		$this->assertSame(0, DB::table('cache_locks')->count());
 	}
 
 	public function testWaitRunsOnlyWhatIsStillPendingAfterTheLockIsFree(): void
