@@ -50,7 +50,7 @@ class RunCommand extends Command
 
 	private function releaseLock(Lock $lock): int
 	{
-		if (!$this->option('force')) {
+		if (!$this->option('force') && $this->canAsk()) {
 			$this->warn('Another once:run process may still be working. Releasing its lock allows the same commands to run twice in parallel.');
 
 			if (!$this->confirm('Release the deployment lock?')) {
@@ -62,6 +62,15 @@ class RunCommand extends Command
 		$this->info('Deployment lock released.');
 
 		return self::SUCCESS;
+	}
+
+	/**
+	 * Whether a person can answer: scripts and CI without a terminal are never asked.
+	 */
+	private function canAsk(): bool
+	{
+		return $this->input->isInteractive()
+			&& ((defined('STDIN') && stream_isatty(STDIN)) || $this->laravel->runningUnitTests());
 	}
 
 	/**

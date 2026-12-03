@@ -51,13 +51,9 @@ Without `--wait`, `once:run` fails immediately if the lock is held. With it, the
 
 ### Releasing the lock
 
-`--release-lock` asks for confirmation, because another process may still be working, and releasing its lock lets the same commands run twice in parallel.
+In a terminal, `--release-lock` asks for confirmation, because another process may still be working, and releasing its lock lets the same commands run twice in parallel.
 
-**Scripts:** non-interactive scripts must now pass `--force`, otherwise the lock is not released and the command fails:
-
-```bash
-php artisan once:run --release-lock --force
-```
+It does not ask with `--force`, with `--no-interaction`, or when there is no terminal (CI, deploy scripts), so existing scripts keep working.
 
 ### Checking the state
 

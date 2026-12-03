@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Behavior change:** `once:run --release-lock` now asks for confirmation. Non-interactive scripts must add `--force`, otherwise the lock is not released and the command fails.
+- `once:run --release-lock` asks for confirmation in a terminal. With `--force`, `--no-interaction` or without a terminal it releases the lock as before.
 
 ### Added
 
