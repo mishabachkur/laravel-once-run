@@ -7,6 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use MishaBachkur\OnceRun\Console\RunCommand;
 use MishaBachkur\OnceRun\OnceRunCommand;
 use RuntimeException;
@@ -85,9 +86,64 @@ class RunCommandTest extends TestCase
 		$this->artisan(RunCommand::class, ['--force' => true])->assertExitCode(1);
 		$this->assertSame([], TestLog::$executed);
 
-		$this->artisan(RunCommand::class, ['--release-lock' => true])->assertExitCode(0);
+		$this->artisan(RunCommand::class, ['--release-lock' => true, '--force' => true])->assertExitCode(0);
 		$this->artisan(RunCommand::class, ['--force' => true])->assertExitCode(0);
 		$this->assertSame([FirstCommand::class], TestLog::$executed);
+	}
+
+	public function testReleaseLockAsksForConfirmation(): void
+	{
+		Cache::lock(config('once-run.lock.name'), 60)->get();
+
+		$this->artisan(RunCommand::class, ['--release-lock' => true])
+			->expectsOutputToContain('may still be working')
+			->expectsConfirmation('Release the deployment lock?', 'no')
+			->assertExitCode(1);
+		$this->assertFalse(Cache::lock(config('once-run.lock.name'), 60)->get());
+
+		$this->artisan(RunCommand::class, ['--release-lock' => true])
+			->expectsConfirmation('Release the deployment lock?', 'yes')
+			->assertExitCode(0);
+		$this->assertTrue(Cache::lock(config('once-run.lock.name'), 60)->get());
+	}
+
+	public function testWaitRunsOnlyWhatIsStillPendingAfterTheLockIsFree(): void
+	{
+		$this->register(new FirstCommand(), new SecondCommand());
+		$other = Cache::lock(config('once-run.lock.name'), 60);
+		$other->get();
+
+		Sleep::fake();
+		Sleep::whenFakingSleep(function () use ($other): void {
+			DB::table('once_run_commands')->insert(['command' => FirstCommand::class, 'started_at' => now(), 'finished_at' => now()]);
+			$other->release();
+		});
+
+		$this->artisan('once:run --force --wait')->assertExitCode(0);
+		$this->assertSame([SecondCommand::class], TestLog::$executed);
+	}
+
+	public function testWaitTimeoutFails(): void
+	{
+		$this->register(new FirstCommand());
+		Cache::lock(config('once-run.lock.name'), 60)->get();
+
+		$this->artisan('once:run --force --wait=1')
+			->expectsOutputToContain('Timed out waiting')
+			->assertExitCode(1);
+		$this->assertSame([], TestLog::$executed);
+		$this->assertFalse(Cache::lock(config('once-run.lock.name'), 60)->get());
+	}
+
+	public function testRejectsInvalidWaitValue(): void
+	{
+		$this->register(new FirstCommand());
+
+		foreach (['abc', '-1', '1.5', ''] as $value) {
+			$this->artisan(RunCommand::class, ['--force' => true, '--wait' => $value])->assertExitCode(1);
+		}
+
+		$this->assertSame([], TestLog::$executed);
 	}
 
 	public function testWarnsWhenLockStoreIsNotShared(): void

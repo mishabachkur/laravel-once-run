@@ -3,65 +3,104 @@
 namespace MishaBachkur\OnceRun\Console;
 
 use Carbon\CarbonInterface;
-use Illuminate\Cache\ArrayStore;
-use Illuminate\Cache\FileStore;
-use Illuminate\Cache\NullStore;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Console\Command;
-use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use MishaBachkur\OnceRun\Console\Concerns\InteractsWithOnceRun;
 use MishaBachkur\OnceRun\OnceRunCommand;
 use Throwable;
 
 class RunCommand extends Command
 {
+	use InteractsWithOnceRun;
+
 	protected $signature = 'once:run
-		{--force : Run without confirmation}
+		{--force : Run, or release the lock, without confirmation}
 		{--pretend : List pending commands only}
+		{--wait=0 : Wait for a held lock, up to the given seconds (without a value: lock.seconds)}
 		{--release-lock : Release a deployment lock left by an interrupted run}';
 
 	protected $description = 'Run pending deployment commands in timestamp order';
 
 	public function handle(): int
 	{
-		$lock = Cache::store(config('once-run.cache_store'))
-			->lock(config('once-run.lock.name'), config('once-run.lock.seconds'));
+		$lock = $this->deploymentLock();
 
 		if ($this->option('release-lock')) {
-			$lock->forceRelease();
-			$this->info('Deployment lock released.');
-
-			return self::SUCCESS;
+			return $this->releaseLock($lock);
 		}
 
-		$this->warnAboutLocalLockStore();
+		$wait = $this->waitSeconds();
 
-		if (!$lock->get()) {
-			$this->error('Another once:run process holds the deployment lock. If no run is active, release it with: php artisan once:run --release-lock');
+		if ($wait === null) {
+			$this->error('The --wait value must be a whole number of seconds.');
 
 			return self::FAILURE;
 		}
 
-		$this->trap(fn () => [SIGINT, SIGTERM], function (int $signal) use ($lock): void {
-			$lock->release();
+		$this->warnAboutLocalLockStore();
 
-			exit(128 + $signal);
-		});
-
-		try {
-			return $this->runPending();
-		} finally {
-			$lock->release();
+		if (!$this->acquire($lock, $wait)) {
+			return self::FAILURE;
 		}
+
+		return $this->whileHolding($lock, fn (): int => $this->runPending());
 	}
 
-	private function warnAboutLocalLockStore(): void
+	private function releaseLock(Lock $lock): int
 	{
-		$store = Cache::store(config('once-run.cache_store'))->getStore();
+		if (!$this->option('force')) {
+			$this->warn('Another once:run process may still be working. Releasing its lock allows the same commands to run twice in parallel.');
 
-		if ($store instanceof FileStore || $store instanceof ArrayStore || $store instanceof NullStore) {
-			$this->warn('The lock store is local to this process or server, so parallel deployments are not blocked. Set ONCE_RUN_CACHE_STORE to a shared store.');
+			if (!$this->confirm('Release the deployment lock?')) {
+				return self::FAILURE;
+			}
+		}
+
+		$lock->forceRelease();
+		$this->info('Deployment lock released.');
+
+		return self::SUCCESS;
+	}
+
+	/**
+	 * 0 means do not wait, null means the value is invalid.
+	 */
+	private function waitSeconds(): ?int
+	{
+		$value = $this->option('wait');
+
+		// --wait without a value
+		if ($value === null) {
+			return (int) config('once-run.lock.seconds') ?: 86400;
+		}
+
+		return ctype_digit((string) $value) ? (int) $value : null;
+	}
+
+	private function acquire(Lock $lock, int $wait): bool
+	{
+		if ($lock->get()) {
+			return true;
+		}
+
+		if ($wait === 0) {
+			$this->reportHeldLock();
+
+			return false;
+		}
+
+		$this->info("Waiting up to {$wait} seconds for the deployment lock.");
+
+		try {
+			$lock->block($wait);
+
+			return true;
+		} catch (LockTimeoutException) {
+			$this->error('Timed out waiting for the deployment lock.');
+
+			return false;
 		}
 	}
 
@@ -102,21 +141,6 @@ class RunCommand extends Command
 		}
 
 		return self::SUCCESS;
-	}
-
-	/**
-	 * @return Collection<int, OnceRunCommand>
-	 */
-	private function pendingCommands(): Collection
-	{
-		$completed = $this->records()->whereNotNull('finished_at')->pluck('command')->all();
-
-		return collect($this->getApplication()->all())
-			->filter(fn ($command) => $command instanceof OnceRunCommand)
-			->unique(fn (OnceRunCommand $command) => $command::class)
-			->reject(fn (OnceRunCommand $command) => in_array($command::class, $completed, true))
-			->sortBy(fn (OnceRunCommand $command) => class_basename($command))
-			->values();
 	}
 
 	/**
@@ -167,10 +191,5 @@ class RunCommand extends Command
 			['command' => $command::class],
 			['started_at' => $startedAt, 'finished_at' => $finishedAt],
 		);
-	}
-
-	private function records(): Builder
-	{
-		return DB::table(config('once-run.table'));
 	}
 }
