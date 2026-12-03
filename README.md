@@ -16,8 +16,7 @@ If you need checkpoints to resume a long operation partway, look at [directorytr
 ## Installation
 
 ```bash
-composer config repositories.once-run vcs https://github.com/mishabachkur/laravel-once-run
-composer require mishabachkur/laravel-once-run:dev-main
+composer require mishabachkur/laravel-once-run
 php artisan vendor:publish --tag=once-run-migrations
 php artisan migrate
 ```
